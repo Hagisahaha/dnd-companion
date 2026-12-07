@@ -1,8 +1,10 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useDeferredValue, useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { maxSpellLevel, spellListFor } from '../../character/combat';
+import { FlatList, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { alwaysPreparedSpells, maxSpellLevel, spellListFor } from '../../character/combat';
 import { derive } from '../../character/engine';
+import { getSpecies } from '../../character/rules';
+import { speciesGrants } from '../../character/speciesSpells';
 import { useActiveCharacter, useCharacters } from '../../character/store';
 import { getEntry, getIndex, normalize } from '../../compendium/store';
 import { openEntry } from '../../components/compendium/Entries';
@@ -15,9 +17,14 @@ interface Row {
   level: number;
   school: string;
   key: string;
+  classes: string[];
 }
 
-/** Add/remove spells for one class. Shows only that class's list, up to the highest level it can cast. */
+/**
+ * Add/remove spells for one class, up to the highest level it can cast. Defaults to that class's
+ * list; switch the filter off to learn from any list (scrolls, Magical Secrets, feats).
+ * Spells the species or class already grants are shown with their source and can't be toggled.
+ */
 export default function ManageSpells() {
   const { cls } = useLocalSearchParams<{ cls: string }>();
   const c = useActiveCharacter();
@@ -26,6 +33,7 @@ export default function ManageSpells() {
   const [q, setQ] = useState('');
   const query = useDeferredValue(q);
   const [lvl, setLvl] = useState<number | null>(null);
+  const [classOnly, setClassOnly] = useState(true);
 
   const cl = c?.classes.find((x) => x.name === cls);
   const d = useMemo(() => (c ? derive(c) : null), [c]);
@@ -40,14 +48,26 @@ export default function ManageSpells() {
         const data = getEntry(e.id)!.data as { level: number; school: string; classes: string[] };
         return { id: e.id, name: e.name, level: data.level, school: data.school, classes: data.classes, key: e.key };
       })
-      .filter((r) => r.classes.includes(list) && r.level <= max)
       .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-  }, [list, max]);
+  }, [list]);
+
+  /** Spell id -> where it comes from, for spells the character has without picking them here. */
+  const granted = useMemo(() => {
+    const m = new Map<string, string>();
+    if (!c || !d) return m;
+    const species = getSpecies(c.speciesId)?.name ?? 'Species';
+    for (const g of speciesGrants(c, d.level)) m.set(g.id, species);
+    for (const id of c.choices?.['species:cantrip'] ?? []) m.set(id, species);
+    for (const g of alwaysPreparedSpells(c)) if (g.className === cls && !m.has(g.id)) m.set(g.id, 'Always prepared');
+    return m;
+  }, [c, d, cls]);
 
   const shown = useMemo(() => {
     const n = normalize(query);
-    return all.filter((r) => (lvl === null || r.level === lvl) && (!n || r.key.includes(n)));
-  }, [all, query, lvl]);
+    return all.filter((r) =>
+      (granted.has(r.id) || ((!classOnly || r.classes.includes(list!)) && r.level <= max)) &&
+      (lvl === null || r.level === lvl) && (!n || r.key.includes(n)));
+  }, [all, query, lvl, classOnly, granted, list, max]);
 
   if (!c || !cl || !d || !list) return null;
   const sc = d.spellcasting.find((x) => x.className === cls);
@@ -57,6 +77,7 @@ export default function ManageSpells() {
   const isWizard = cls === 'Wizard';
 
   const toggle = (r: Row) => {
+    if (granted.has(r.id) && !mine.some((x) => x.id === r.id)) return openEntry(r.id);
     const has = mine.some((x) => x.id === r.id);
     update(c.id, (x) => ({
       ...x,
@@ -76,8 +97,12 @@ export default function ManageSpells() {
           {'   '}Prepared <Text style={prepared > (sc?.prepared ?? 0) ? st.over : st.ok}>{prepared}/{sc?.prepared ?? 0}</Text>
           {isWizard ? `   Spellbook ${mine.length - cantrips}` : ''}
         </Text>
-        <Text style={st.sumSub}>{list === cls ? `${cls} spell list` : `${list} spell list`} · up to level {max}</Text>
+        <Text style={st.sumSub}>{classOnly ? `${list} spell list` : 'All spell lists'} · up to level {max}</Text>
       </View>
+      <Pressable onPress={() => setClassOnly((v) => !v)} style={st.filter} accessibilityRole="switch" accessibilityState={{ checked: classOnly }}>
+        <Text style={st.filterText}>Only {list} spells</Text>
+        <Switch value={classOnly} onValueChange={setClassOnly} trackColor={{ true: pal.accent }} />
+      </Pressable>
       <View style={st.field}>
         <TextInput value={q} onChangeText={setQ} placeholder="Search spells" placeholderTextColor={pal.secondaryLabel} style={st.input} autoCorrect={false} />
       </View>
@@ -97,13 +122,17 @@ export default function ManageSpells() {
         getItemLayout={(_, i) => ({ length: 58, offset: 58 * i, index: i })}
         renderItem={({ item }) => {
           const has = mine.find((x) => x.id === item.id);
+          const from = has ? undefined : granted.get(item.id);
+          const offList = !item.classes.includes(list);
           return (
             <Pressable onPress={() => toggle(item)} onLongPress={() => openEntry(item.id)} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <View style={{ flex: 1 }}>
                 <Text style={st.name}>{item.name}</Text>
-                <Text style={st.sub}>{item.level === 0 ? `${item.school} cantrip` : `Level ${item.level} ${item.school}`}{has && !has.prepared && item.level > 0 ? ' · in spellbook' : ''}</Text>
+                <Text style={st.sub} numberOfLines={1}>{item.level === 0 ? `${item.school} cantrip` : `Level ${item.level} ${item.school}`}{has && !has.prepared && item.level > 0 ? ' · in spellbook' : ''}
+                  {from ? <Text style={st.from}>{` · ${from}`}</Text> : offList ? ` · ${item.classes.join(', ') || 'no class list'}` : ''}
+                </Text>
               </View>
-              <View style={[st.check, has && st.checkOn]}>{has ? <Text style={st.checkMark}>✓</Text> : null}</View>
+              <View style={[st.check, (has || from) && st.checkOn, from && st.checkGranted]}>{has || from ? <Text style={st.checkMark}>✓</Text> : null}</View>
             </Pressable>
           );
         }}
@@ -132,6 +161,10 @@ const styles = (c: Palette) =>
     pressed: { backgroundColor: c.fill },
     name: { fontSize: 17, color: c.label },
     sub: { fontSize: 13, color: c.secondaryLabel, marginTop: 2 },
+    from: { color: c.accent, fontWeight: '600' },
+    filter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 16, marginTop: 4 },
+    filterText: { fontSize: 15, color: c.label },
+    checkGranted: { opacity: 0.45 },
     check: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: c.fillStrong, alignItems: 'center', justifyContent: 'center' },
     checkOn: { backgroundColor: c.accent, borderColor: c.accent },
     checkMark: { color: c.onAccent, fontSize: 14, fontWeight: '800' },
