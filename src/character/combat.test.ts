@@ -211,3 +211,13 @@ describe('class and species choices', () => {
     expect(expertiseAllowed(make({ classes: [{ name: 'Bard', level: 1, subclass: null }] })).count).toBe(0);
   });
 });
+
+describe('homebrew subclasses', () => {
+  it("Valda's Magic Missile Mage plugs into the 2024 Wizard", () => {
+    const c = make({ classes: [{ name: 'Wizard', level: 6, subclass: 'Missile Mage' }] });
+    const d = derive(c);
+    const names = d.features.filter((f) => f.source.includes('Magic Missile Mage')).map((f) => f.name);
+    expect(names).toEqual(['Magic Missile Mage', 'Versatile Missiles']);
+    expect(spells(c, d).find((s) => s.name === 'Magic Missile')).toMatchObject({ always: true, prepared: true });
+  });
+});

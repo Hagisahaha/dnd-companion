@@ -1,0 +1,6 @@
+{
+  "$comment": "Homebrew in 5etools format. 'remote' paths are files in github.com/TheGiddyLimit/homebrew (fetched by npm run data:fetch); any .json in homebrew/local/ is included too.",
+  "remote": [
+    "collection/Mage Hand Press; Valda's Spire of Secrets - 2024.json"
+  ]
+}

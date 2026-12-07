@@ -5,7 +5,7 @@
  */
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Json, RAW, isOfficial, keep, read, resolveCopies, stripSrc } from './lib.mts';
+import { Json, RAW, hb, isOfficial, keep, read, resolveCopies, stripSrc } from './lib.mts';
 
 type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
 const ABILS: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
@@ -64,8 +64,8 @@ for (const f of files) {
   allSubclasses.push(...(d.subclass ?? []));
   allSubFeatures.push(...(d.subclassFeature ?? []));
 }
-const subFeatures = resolveCopies(allSubFeatures);
-const subclasses = resolveCopies(allSubclasses);
+const subFeatures = resolveCopies([...allSubFeatures, ...hb('subclassFeature')]);
+const subclasses = resolveCopies([...allSubclasses, ...hb('subclass')]);
 
 const classes = rawClasses
   .filter((c) => c.source === 'XPHB')

@@ -1,5 +1,5 @@
 /** Shared loading, source policy and _copy resolution for the 5etools build scripts. */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const RAW = 'data-raw/5etools';
@@ -20,6 +20,23 @@ for (const b of [...books, ...advs]) {
   sourceName.set(b.source, b.name);
   sourceOk.set(b.source, !EXCLUDED_GROUPS.has(b.group) && !EXCLUDED_SOURCES.has(b.source));
 }
+// ---------- homebrew ----------
+/** Homebrew files (5etools format): fetched remote ones in data-raw/homebrew, the player's own in homebrew/local. */
+const hbFiles: Json[] = [
+  ...(existsSync('data-raw/homebrew') ? readdirSync('data-raw/homebrew').map((f) => join('data-raw/homebrew', f)) : []),
+  ...(existsSync('homebrew/local') ? readdirSync('homebrew/local').filter((f) => f.endsWith('.json')).map((f) => join('homebrew/local', f)) : []),
+].map((p) => JSON.parse(readFileSync(p, 'utf8')));
+export const HOMEBREW_SOURCES = new Set<string>();
+for (const f of hbFiles) {
+  for (const s of f._meta?.sources ?? []) {
+    HOMEBREW_SOURCES.add(s.json);
+    sourceName.set(s.json, s.full ?? s.json);
+    sourceOk.set(s.json, true);
+  }
+}
+/** Every homebrew entry of one kind (e.g. 'spell', 'subclass'), across all homebrew files. */
+export const hb = (key: string): Json[] => hbFiles.flatMap((f) => (Array.isArray(f[key]) ? f[key] : []));
+
 export const isOfficial = (src: string) => !!src && !src.startsWith('UA') && !EXCLUDED_SOURCES.has(src) && (sourceOk.get(src) ?? true);
 
 // ---------- _copy resolution ----------

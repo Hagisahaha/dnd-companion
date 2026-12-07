@@ -11,7 +11,7 @@
  */
 import { mkdirSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { EXCLUDED_SOURCES, Json, RAW, isOfficial, keep, read, resolveCopies, sourceName, stripSrc, warnings } from './lib.mts';
+import { EXCLUDED_SOURCES, HOMEBREW_SOURCES, Json, RAW, hb, isOfficial, keep, read, resolveCopies, sourceName, stripSrc, warnings } from './lib.mts';
 const OUT = 'src/data/compendium';
 
 // ---------- formatting helpers ----------
@@ -172,12 +172,15 @@ function emit(cat: string, o: Omit<Out, 'id' | 'fields'> & { idName?: string; fi
 // ---------- spells ----------
 const spellClasses: Json = read('spells/sources.json');
 const spellIndex: Record<string, string> = read('spells/index.json');
-for (const file of Object.values(spellIndex)) {
-  for (const s of resolveCopies(read(`spells/${file}`).spell ?? [])) {
+const spellFiles = [...Object.values(spellIndex).map((file) => read(`spells/${file}`).spell ?? []), hb('spell')];
+for (const list of spellFiles) {
+  for (const s of resolveCopies(list)) {
     if (!keep(s)) continue;
-    const classes = (spellClasses[s.source]?.[s.name]?.class ?? [])
-      .filter((c: Json) => isOfficial(c.source) && !EXCLUDED_SOURCES.has(c.definedInSource))
-      .map((c: Json) => c.name);
+    // Official spells get their class lists from spells/sources.json; homebrew carries its own.
+    const classes = [
+      ...(spellClasses[s.source]?.[s.name]?.class ?? []).filter((c: Json) => isOfficial(c.source) && !EXCLUDED_SOURCES.has(c.definedInSource)),
+      ...(s.classes?.fromClassList ?? []),
+    ].map((c: Json) => c.name);
     const school = SCHOOL[s.meta?.school ?? s.school] ?? s.school;
     const concentration = (s.duration ?? []).some((d: Json) => d.concentration);
     const ritual = !!s.meta?.ritual;
@@ -211,8 +214,11 @@ for (const file of Object.values(spellIndex)) {
 }
 
 // ---------- items ----------
-const itemsRaw = resolveCopies([...read('items-base.json').baseitem, ...read('items.json').item, ...read('items.json').itemGroup.map((g: Json) => ({ ...g, _group: true }))]);
-for (const it of [...itemsRaw, ...resolveCopies(read('magicvariants.json').magicvariant)]) {
+const itemsRaw = resolveCopies([
+  ...read('items-base.json').baseitem, ...read('items.json').item, ...read('items.json').itemGroup.map((g: Json) => ({ ...g, _group: true })),
+  ...hb('baseitem'), ...hb('item'), ...hb('itemGroup').map((g: Json) => ({ ...g, _group: true })),
+]);
+for (const it of [...itemsRaw, ...resolveCopies([...read('magicvariants.json').magicvariant, ...hb('magicvariant')])]) {
   if (!keep(it)) continue;
   const type = it.type ? ITEM_TYPE[stripSrc(it.type)] ?? stripSrc(it.type) : it.wondrous ? 'Wondrous Item' : it.staff ? 'Staff' : it._group ? 'Item Group' : 'Item';
   const kind = it.wondrous && it.type ? `Wondrous Item, ${type}` : it.wondrous ? 'Wondrous Item' : type;
@@ -241,7 +247,7 @@ for (const it of [...itemsRaw, ...resolveCopies(read('magicvariants.json').magic
 }
 
 // ---------- feats, backgrounds, species ----------
-for (const f of resolveCopies(read('feats.json').feat)) {
+for (const f of resolveCopies([...read('feats.json').feat, ...hb('feat')])) {
   if (!keep(f)) continue;
   const prereq = fmtPrereq(f.prerequisite);
   emit('feat', {
@@ -253,7 +259,7 @@ for (const f of resolveCopies(read('feats.json').feat)) {
   });
 }
 
-for (const b of resolveCopies(read('backgrounds.json').background)) {
+for (const b of resolveCopies([...read('backgrounds.json').background, ...hb('background')])) {
   if (!keep(b)) continue;
   emit('background', {
     name: b.name, source: b.source, page: b.page, subtitle: 'Background',
@@ -268,7 +274,7 @@ for (const b of resolveCopies(read('backgrounds.json').background)) {
 }
 
 const racesFile = read('races.json');
-const races = resolveCopies(racesFile.race);
+const races = resolveCopies([...racesFile.race, ...hb('race')]);
 for (const r of races) {
   if (!keep(r)) continue;
   emit('species', {
@@ -282,7 +288,7 @@ for (const r of races) {
     entries: r.entries ?? [],
   });
 }
-for (const sr of racesFile.subrace) {
+for (const sr of [...racesFile.subrace, ...hb('subrace')]) {
   const parent = races.find((r: Json) => r.name === sr.raceName && r.source === sr.raceSource);
   if (!parent || !keep(parent) || !sr.name || sr.reprintedAs) continue;
   const source = sr.source ?? parent.source;
@@ -299,16 +305,16 @@ for (const sr of racesFile.subrace) {
 
 // ---------- rules, conditions, actions, optional features ----------
 const cd = read('conditionsdiseases.json');
-for (const c of cd.condition) if (keep(c)) emit('condition', { name: c.name, source: c.source, page: c.page, subtitle: 'Condition', entries: c.entries });
-for (const c of cd.disease) if (keep(c)) emit('condition', { name: c.name, source: c.source, page: c.page, subtitle: 'Disease', entries: c.entries });
-for (const c of cd.status ?? []) if (keep(c)) emit('condition', { name: c.name, source: c.source, page: c.page, subtitle: 'Status', entries: c.entries });
-for (const a of read('actions.json').action) if (keep(a)) emit('action', { name: a.name, source: a.source, page: a.page, subtitle: 'Action', fields: [['Time', a.time ? fmtTime(a.time.filter((t: Json) => typeof t === 'object')) : undefined]], entries: a.entries });
-for (const v of read('variantrules.json').variantrule) {
+for (const c of [...cd.condition, ...hb('condition')]) if (keep(c)) emit('condition', { name: c.name, source: c.source, page: c.page, subtitle: 'Condition', entries: c.entries });
+for (const c of [...cd.disease, ...hb('disease')]) if (keep(c)) emit('condition', { name: c.name, source: c.source, page: c.page, subtitle: 'Disease', entries: c.entries });
+for (const c of [...(cd.status ?? []), ...hb('status')]) if (keep(c)) emit('condition', { name: c.name, source: c.source, page: c.page, subtitle: 'Status', entries: c.entries });
+for (const a of [...read('actions.json').action, ...hb('action')]) if (keep(a)) emit('action', { name: a.name, source: a.source, page: a.page, subtitle: 'Action', fields: [['Time', a.time ? fmtTime(a.time.filter((t: Json) => typeof t === 'object')) : undefined]], entries: a.entries });
+for (const v of [...read('variantrules.json').variantrule, ...hb('variantrule')]) {
   if (!keep(v)) continue;
   const rt: Record<string, string> = { C: 'Core Rule', O: 'Optional Rule', V: 'Variant Rule', VO: 'Variant Optional Rule', VV: 'Variant Rule', U: 'Rule' };
   emit('rule', { name: v.name, source: v.source, page: v.page, subtitle: rt[v.ruleType] ?? 'Rule', entries: v.entries });
 }
-for (const o of resolveCopies(read('optionalfeatures.json').optionalfeature)) {
+for (const o of resolveCopies([...read('optionalfeatures.json').optionalfeature, ...hb('optionalfeature')])) {
   if (!keep(o)) continue;
   const prereq = fmtPrereq(o.prerequisite);
   emit('optionalfeature', {
@@ -332,6 +338,10 @@ for (const f of classFiles) {
   classFeatures.push(...(d.classFeature ?? []));
   subclassFeatures.push(...(d.subclassFeature ?? []));
 }
+classes.push(...hb('class'));
+subclasses.push(...hb('subclass'));
+classFeatures.push(...hb('classFeature'));
+subclassFeatures.push(...hb('subclassFeature'));
 const legacyClass = new Set(classes.filter((c) => c.reprintedAs || c.reskinOf || !isOfficial(c.source)).map((c) => `${c.name}|${c.source}`));
 const subKey = (className: string, classSource: string, short: string, source: string) => `${className}|${classSource}|${short}|${source}`;
 const subclassOk = new Map<string, Json>();
@@ -385,7 +395,7 @@ const capWords = (x: string) => x.replace(/\b\w/g, (m) => m.toUpperCase());
 /** Values to filter on, like 5etools' filter panels. Every value is a string; lists mean "any of". */
 function facetsOf(cat: string, o: Out): Record<string, string | string[]> {
   const d = (o.data ?? {}) as Json;
-  const f: Record<string, string | string[]> = { source: o.source, edition: CORE_2024.has(o.source) ? '2024 Core' : 'Other books' };
+  const f: Record<string, string | string[]> = { source: o.source, edition: CORE_2024.has(o.source) ? '2024 Core' : HOMEBREW_SOURCES.has(o.source) ? 'Homebrew' : 'Other books' };
   const field = (k: string) => o.fields?.find(([n]) => n === k)?.[1] ?? '';
   switch (cat) {
     case 'spell': {

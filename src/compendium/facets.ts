@@ -13,7 +13,7 @@ const LEVEL_LABEL = (v: string) => (v === '0' ? 'Cantrip' : `Level ${v}`);
 const RARITY = ['None', 'Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary', 'Artifact', 'Varies', 'Unknown'];
 const numeric = (max: number) => Array.from({ length: max + 1 }, (_, i) => String(i));
 
-const EDITION: FacetDef = { key: 'edition', label: 'Rules', order: ['2024 Core', 'Other books'] };
+const EDITION: FacetDef = { key: 'edition', label: 'Rules', order: ['2024 Core', 'Other books', 'Homebrew'] };
 const SOURCE: FacetDef = { key: 'source', label: 'Source' };
 
 /** Filter panels per category, modelled on 5etools' filters. */

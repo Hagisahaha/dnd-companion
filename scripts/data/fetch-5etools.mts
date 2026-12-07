@@ -2,7 +2,7 @@
  * Downloads the 5etools data files the compendium is built from into data-raw/5etools.
  * Run: npm run data:fetch   (then npm run data:build)
  */
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const BASE = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data/';
@@ -41,4 +41,17 @@ for (const dir of ['spells', 'class']) {
   await Promise.all(Object.values(index).map((f) => save(`${dir}/${f}`)));
 }
 await Promise.all(FILES.map(save));
+
+// Homebrew listed in homebrew/sources.json, from the 5etools homebrew repository.
+const HB_BASE = 'https://raw.githubusercontent.com/TheGiddyLimit/homebrew/master/';
+const hbList: { remote: string[] } = JSON.parse(readFileSync('homebrew/sources.json', 'utf8'));
+mkdirSync('data-raw/homebrew', { recursive: true });
+for (const path of hbList.remote) {
+  const dest = join('data-raw/homebrew', path.replace(/[\/]/g, '__'));
+  if (!force && existsSync(dest)) continue;
+  const res = await fetch(HB_BASE + path.split('/').map(encodeURIComponent).join('/'));
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  writeFileSync(dest, await res.text());
+  console.log('fetched homebrew', path);
+}
 console.log('done');
