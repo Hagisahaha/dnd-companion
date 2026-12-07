@@ -16,6 +16,7 @@ import { useCharacters } from '../../character/store';
 import { DIE_SIDES, DieSides, DiceFormula, formatFormula, formulaFromHand, parseFormula } from '../../dice/notation';
 import { toPhysical } from '../../dice/physical';
 import { RollMode, RollResult, createSecureRng, rerollDie, roll } from '../../dice/roll';
+import { ThrowSim } from '../../dice/simulate';
 import { Preset, useRollLog } from '../../state/history';
 import { useRollMode } from '../../state/roll';
 import { useSettings } from '../../state/settings';
@@ -106,6 +107,15 @@ export function DiceTray() {
     [bounds],
   );
 
+  // Warm the physics (collision shapes for every die) once the app is idle, so the first throw is instant.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const kinds = ['d4', 'd6', 'd8', 'd10', 'd10p', 'd12', 'd20'] as const;
+      new ThrowSim({ dice: kinds.map((kind, i) => ({ kind, value: 1, start: [-3 + i, 3, 0] })), velocity: [0, -10], bounds: [5, 7] }).advance(6);
+    }, 700);
+    return () => clearTimeout(t);
+  }, []);
+
   useEffect(() => {
     ctrl.onImpact = (strength) => {
       const now = Date.now();
@@ -171,6 +181,7 @@ export function DiceTray() {
       ctrl.live = keptDice.length;
       ctrl.poses = [...keptPoses, ...next.map((): Pose => ({ p: [ctrl.hand.x, 2.8, ctrl.hand.z], q: [0, 0, 0, 1] }))];
       ctrl.phase = 'holding';
+      ctrl.invalidate?.();
       setDice([...keptDice, ...next]);
       setSettled(false);
       setResult(null);
@@ -365,7 +376,7 @@ export function DiceTray() {
     <View style={s.root}>
       <GestureDetector gesture={pan}>
         <View style={s.tray} onLayout={onLayout} ref={trayRef}>
-          <Canvas shadows camera={{ fov: CAMERA_FOV, near: 1, far: 80, position: [0, CAMERA_HEIGHT, 0] }} style={StyleSheet.absoluteFill}>
+          <Canvas frameloop="demand" camera={{ fov: CAMERA_FOV, near: 1, far: 80, position: [0, CAMERA_HEIGHT, 0] }} style={StyleSheet.absoluteFill}>
             <color attach="background" args={[c.tray]} />
             <Suspense fallback={null}>
               <DiceScene dice={dice} ctrl={ctrl} skin="#FFFFFF" />

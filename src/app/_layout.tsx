@@ -13,7 +13,10 @@ export default function RootLayout() {
   const hydrated = useCharacters((s) => s.hydrated);
   // Sync starts once local data is loaded, so a fresh device never uploads an empty list over a full one.
   useEffect(() => {
-    if (hydrated) startSync();
+    if (!hydrated) return;
+    // Wait until the first screen is up and settled: sync is never urgent, a first roll is.
+    const t = setTimeout(startSync, 2500);
+    return () => clearTimeout(t);
   }, [hydrated]);
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: c.background }}>

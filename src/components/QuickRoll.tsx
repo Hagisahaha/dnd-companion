@@ -105,7 +105,7 @@ export function QuickRollProvider({ children }: { children: ReactNode }) {
           <Pressable style={[StyleSheet.absoluteFill, s.scrim]} onPress={close} accessibilityLabel="Dismiss roll">
             <View style={StyleSheet.absoluteFill} pointerEvents="none">
             <Canvas
-              shadows
+              frameloop="demand"
               camera={{ fov: CAMERA_FOV, near: 1, far: 80, position: [0, CAMERA_HEIGHT, 0] }}
               style={StyleSheet.absoluteFill}
               gl={{ alpha: true }}

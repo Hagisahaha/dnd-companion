@@ -3,7 +3,7 @@
  * loop (it works like a ref: poses are written 60×/s without re-rendering). That pattern is
  * outside React Compiler's model, so this file opts out of the compiler and its lint rules.
  */
-/* eslint-disable react-hooks/immutability */
+/* eslint-disable react-hooks/immutability, react-hooks/refs */
 'use no memo';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
@@ -49,6 +49,8 @@ export interface DiceController {
   trackMap: number[];
   trackStart: number;
   impactCursor: number;
+  /** Asks the scene to draw again (the canvas only renders on demand). */
+  invalidate?: () => void;
   onImpact?: (strength: number) => void;
   onSettled?: () => void;
 }
@@ -71,7 +73,28 @@ export function startThrow(ctrl: DiceController, input: ThrowInput, trackMap: nu
   ctrl.trackStart = performance.now();
   ctrl.impactCursor = 0;
   ctrl.phase = 'playing';
+  ctrl.invalidate?.();
 }
+
+/** Soft round shadow drawn under each die: far cheaper than real shadow maps on phones. */
+let blobTexture: THREE.DataTexture | null = null;
+function getBlobTexture() {
+  if (blobTexture) return blobTexture;
+  const n = 64;
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const d = Math.hypot(x - n / 2 + 0.5, y - n / 2 + 0.5) / (n / 2);
+      const a = Math.max(0, 1 - d);
+      const o = (y * n + x) * 4;
+      data[o] = data[o + 1] = data[o + 2] = 0;
+      data[o + 3] = Math.round(255 * a * a);
+    }
+  blobTexture = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+  blobTexture.needsUpdate = true;
+  return blobTexture;
+}
+const blobGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 /** Physics budget per rendered frame while a throw is still being simulated. */
 const SIM_BUDGET_MS = 5;
@@ -95,11 +118,35 @@ const qc: number[] = [0, 0, 0, 0];
 export function DiceScene({ dice, ctrl, skin }: { dice: SceneDie[]; ctrl: DiceController; skin: string }) {
   const atlas = useAtlas();
   const meshes = useRef<(THREE.Mesh | null)[]>([]);
+  const shadows = useRef<(THREE.Mesh | null)[]>([]);
   const camera = useThree((s) => s.camera);
+  const invalidate = useThree((s) => s.invalidate);
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  // One shadow material per die (opacity varies with height), reused across renders.
+  const blobMaterials = useRef(new Map<string, THREE.MeshBasicMaterial>());
+  const blobMaterial = (key: string) => {
+    let m = blobMaterials.current.get(key);
+    if (!m) {
+      m = new THREE.MeshBasicMaterial({ map: getBlobTexture(), transparent: true, depthWrite: false, opacity: 0.55 });
+      blobMaterials.current.set(key, m);
+    }
+    return m;
+  };
   const material = useMemo(
     () => new THREE.MeshStandardMaterial({ map: atlas, color: skin, roughness: 0.42, metalness: 0.0 }),
     [atlas, skin],
   );
+
+  useEffect(() => {
+    ctrl.invalidate = invalidate;
+    invalidate();
+  }, [ctrl, invalidate]);
+
+  // Compile shaders right away so the first throw doesn't pay for it.
+  useEffect(() => {
+    gl.compile(scene, camera);
+  }, [gl, scene, camera, material]);
 
   useEffect(() => {
     camera.up.set(0, 0, -1);
@@ -190,27 +237,35 @@ export function DiceScene({ dice, ctrl, skin }: { dice: SceneDie[]; ctrl: DiceCo
       if (!m || !pose) return;
       m.position.set(...pose.p);
       m.quaternion.set(...pose.q);
+      const sh = shadows.current[i];
+      if (sh) {
+        // Higher die: wider, fainter shadow, offset away from the light like a real one.
+        const h = Math.max(0, pose.p[1] - 1);
+        sh.position.set(pose.p[0] - 0.25 - h * 0.08, 0.02, pose.p[2] - 0.35 - h * 0.12);
+        const sc = 2.4 + h * 0.35;
+        sh.scale.set(sc, 1, sc);
+        (sh.material as THREE.MeshBasicMaterial).opacity = Math.max(0.12, 0.55 - h * 0.06);
+      }
     });
+    // Render on demand: keep drawing only while dice are in the hand or rolling.
+    if (c.phase === 'holding' || c.phase === 'playing') state.invalidate();
   });
 
   return (
     <>
       <ambientLight intensity={1.1} />
-      <directionalLight
-        position={[2.5, 30, 4]}
-        intensity={2.2}
-        castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
-        shadow-camera-left={-12}
-        shadow-camera-right={12}
-        shadow-camera-top={14}
-        shadow-camera-bottom={-14}
-      />
-      <mesh rotation-x={-Math.PI / 2} receiveShadow>
-        <planeGeometry args={[60, 60]} />
-        <shadowMaterial opacity={0.2} />
-      </mesh>
+      <directionalLight position={[2.5, 30, 4]} intensity={2.2} />
+      {dice.map((d, i) => (
+        <mesh
+          key={`s-${d.key}`}
+          ref={(m) => {
+            shadows.current[i] = m;
+          }}
+          geometry={blobGeometry}
+          material={blobMaterial(d.key)}
+          renderOrder={-1}
+        />
+      ))}
       {dice.map((d, i) => (
         <mesh
           key={d.key}
@@ -219,7 +274,6 @@ export function DiceScene({ dice, ctrl, skin }: { dice: SceneDie[]; ctrl: DiceCo
           }}
           geometry={dieGeometry(d.kind)}
           material={material}
-          castShadow
           position={ctrl.poses[i]?.p ?? [0, -10, 0]}
         />
       ))}
