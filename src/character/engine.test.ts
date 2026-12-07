@@ -205,3 +205,15 @@ describe('short rest hit dice and level up', () => {
     expect(multi.feats).toContain('feat:alert|xphb');
   });
 });
+
+describe('migrate', () => {
+  it('fills every field a fresh character has, for saves from older builds', async () => {
+    const { migrate } = await import('./engine');
+    const fresh = newCharacter('x');
+    const old = { id: 'x', name: 'Old', classes: [{ name: 'Wizard', level: 3, subclass: null }], baseScores: fresh.baseScores } as unknown as Character;
+    const m = migrate(old);
+    for (const key of Object.keys(fresh)) expect(m[key as keyof Character], key).not.toBeUndefined();
+    expect(m.name).toBe('Old');
+    expect(() => derive(m)).not.toThrow();
+  });
+});

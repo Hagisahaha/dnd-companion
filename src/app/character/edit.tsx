@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { pickAvatar } from '../../character/avatar';
 import { choiceSpecs, expertiseAllowed } from '../../character/choices';
-import { POINT_COST, STANDARD_ARRAY, derive, fmtMod, mod } from '../../character/engine';
+import { POINT_COST, STANDARD_ARRAY, derive, fmtMod, migrate, mod } from '../../character/engine';
 import { RULES, getArmor, getBackground, getClass, getSpecies } from '../../character/rules';
 import { resolveLink } from '../../compendium/store';
 import { blankCharacter, useCharacters } from '../../character/store';
@@ -49,7 +49,7 @@ export default function EditCharacter() {
   const createChar = useCharacters((s) => s.create);
   const updateChar = useCharacters((s) => s.update);
   const removeChar = useCharacters((s) => s.remove);
-  const [c, setC] = useState<Character>(() => existing ?? blankCharacter());
+  const [c, setC] = useState<Character>(() => (existing ? migrate(existing) : blankCharacter()));
   const [picker, setPicker] = useState<PickerKind | null>(null);
   const [st, pal] = useStyles(styles);
   const d = useMemo(() => derive(c), [c]);
@@ -364,8 +364,11 @@ export default function EditCharacter() {
           <Button title={existing ? 'Save Changes' : 'Create Character'} onPress={save} />
           {existing && (
             <Button kind="destructive" title="Delete Character" onPress={() => {
-              removeChar(existing.id);
+              // Leave the screen first, then delete, so nothing renders a character that's gone.
+              const id = existing.id;
               router.dismissAll();
+              router.replace('/');
+              setTimeout(() => removeChar(id), 0);
             }} />
           )}
         </View>

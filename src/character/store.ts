@@ -56,14 +56,21 @@ export const useCharacters = create<CharacterState>()(
     }),
     {
       name: 'characters-v1',
-      version: 2,
+      version: 3,
       migrate: (persisted) => {
         const p = persisted as { characters?: Record<string, Character>; activeId?: string | null };
         return { ...p, characters: Object.fromEntries(Object.entries(p.characters ?? {}).map(([k, v]) => [k, migrate(v)])) } as never;
       },
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({ characters: s.characters, activeId: s.activeId, tombstones: s.tombstones }),
-      onRehydrateStorage: () => () => useCharacters.setState({ hydrated: true }),
+      // Also normalize on every load, so a field added later never reaches the UI as undefined
+      // (version 3 fixes saves from builds that added fields without bumping the version).
+      onRehydrateStorage: () => (state?: CharacterState) => {
+        useCharacters.setState({
+          hydrated: true,
+          characters: Object.fromEntries(Object.entries(state?.characters ?? {}).map(([k, v]) => [k, migrate(v)])),
+        });
+      },
     },
   ),
 );
