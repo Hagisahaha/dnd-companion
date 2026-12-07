@@ -38,6 +38,14 @@ export interface SpeciesRules {
   size: string[];
   speed: number;
   darkvision: number | null;
+  /** Spells the species grants, per lineage (variant) — see build-rules speciesSpells. */
+  spells: {
+    variant: string | null;
+    ability: Ability[];
+    grants: { level: number; id: string; uses: number | 'pb' | null }[];
+    /** e.g. "level=0|class=Wizard": the player picks one such spell (High Elf). */
+    choose: string | null;
+  }[];
 }
 
 export interface BackgroundRules {

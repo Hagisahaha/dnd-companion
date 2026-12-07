@@ -2,7 +2,8 @@
  * Attacks and spells, built on top of `derive`. Pure functions, unit tested.
  */
 import { getEntry } from '../compendium/store';
-import { Derived, derive, hasFeat, signed } from './engine';
+import { Derived, Spellcasting, derive, hasFeat, signed } from './engine';
+import { SPECIES_CLASS, innateKey, speciesGrants, speciesSpellAbility } from './speciesSpells';
 import { MULTICLASS_SLOTS, THIRD_CASTERS, WeaponRules, getClass, getWeapon, tableValue } from './rules';
 import { ABILITY_SHORT, Ability, Character, Part, Stat } from './types';
 
@@ -186,6 +187,8 @@ export interface SpellView {
   save: { ability: Ability; dc: number } | null;
   /** Dice for casting with a slot of `slotLevel` (ignored for cantrips, which scale by character level). */
   effects: (slotLevel: number) => SpellEffect[];
+  /** Species spell with a free use per long rest (resource key in `resourcesUsed`). */
+  innate?: { key: string; max: number; used: number };
 }
 
 interface SpellData {
@@ -226,6 +229,18 @@ export function spellListFor(className: string, subclass: string | null): string
   return sub && THIRD_CASTERS[sub] ? 'Wizard' : null;
 }
 
+/** DC and attack for species spells: 8 + PB + mod / PB + mod, with the species' ability. */
+export function speciesCasting(c: Character, d: Derived): Pick<Spellcasting, 'ability' | 'dc' | 'attack'> {
+  const ability = speciesSpellAbility(c, d.mods, d.spellcasting[0]?.ability ?? null);
+  const mod = d.mods[ability];
+  const label = ABILITY_SHORT[ability];
+  return {
+    ability,
+    dc: { value: 8 + d.pb + mod, parts: [{ label: 'Base', value: 8 }, { label: 'Proficiency', value: d.pb }, { label, value: mod }], overridden: false },
+    attack: { value: d.pb + mod, parts: [{ label: 'Proficiency', value: d.pb }, { label, value: mod }], overridden: false },
+  };
+}
+
 /** Spells granted by class or subclass at the current levels (domain, oath, patron spells…). */
 export function alwaysPreparedSpells(c: Character): { id: string; className: string }[] {
   const out: { id: string; className: string }[] = [];
@@ -241,13 +256,20 @@ export function alwaysPreparedSpells(c: Character): { id: string; className: str
 export function spells(c: Character, d: Derived = derive(c)): SpellView[] {
   const out: SpellView[] = [];
   const granted = alwaysPreparedSpells(c).filter((g) => !c.spells.some((s) => s.id === g.id && s.className === g.className));
-  const picks = [...c.spells.map((s) => ({ ...s, always: false })), ...granted.map((g) => ({ ...g, prepared: true, always: true }))];
+  const species = [...speciesGrants(c, d.level).map((g) => g.id), ...(c.choices?.['species:cantrip'] ?? [])];
+  const picks = [
+    ...c.spells.map((s) => ({ ...s, always: false })),
+    ...granted.map((g) => ({ ...g, prepared: true, always: true })),
+    ...[...new Set(species)].map((id) => ({ id, className: SPECIES_CLASS, prepared: true, always: true })),
+  ];
+  const speciesSc = speciesCasting(c, d);
   for (const pick of picks) {
     const e = getEntry(pick.id);
     if (!e) continue;
     const data = e.data as unknown as SpellData;
-    const sc = d.spellcasting.find((x) => x.className === pick.className) ?? d.spellcasting[0];
+    const sc = pick.className === SPECIES_CLASS ? speciesSc : d.spellcasting.find((x) => x.className === pick.className) ?? d.spellcasting[0];
     if (!sc) continue;
+    const res = d.resources.find((r) => r.key === innateKey(pick.id));
     const f = Object.fromEntries(e.fields ?? []);
     const text = JSON.stringify(e.entries);
     const addsMod = /plus your spellcasting ability modifier/i.test(text);
@@ -289,12 +311,13 @@ export function spells(c: Character, d: Derived = derive(c)): SpellView[] {
       attack: data.attack ? sc.attack : null,
       save: saveAbility ? { ability: saveAbility, dc: sc.dc.value } : null,
       effects,
+      innate: pick.className === SPECIES_CLASS && res ? { key: res.key, max: res.max, used: res.used } : undefined,
     });
   }
   return out.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 }
 
-export type CastWith = { slot: number } | { pact: true } | { ritual: true } | { free: true };
+export type CastWith = { slot: number } | { pact: true } | { ritual: true } | { free: true } | { innate: string };
 
 /** Spends the slot (if any) and starts concentration when the spell needs it. */
 export function castSpell(c: Character, spell: SpellView, how: CastWith): Character {
@@ -304,6 +327,7 @@ export function castSpell(c: Character, spell: SpellView, how: CastWith): Charac
     used[how.slot - 1] = (used[how.slot - 1] ?? 0) + 1;
     next.slotsUsed = used;
   } else if ('pact' in how) next.pactUsed = c.pactUsed + 1;
+  else if ('innate' in how) next.resourcesUsed = { ...c.resourcesUsed, [how.innate]: (c.resourcesUsed[how.innate] ?? 0) + 1 };
   if (spell.concentration) next = { ...next, concentration: spell.name };
   return next;
 }
@@ -312,6 +336,8 @@ export function castSpell(c: Character, spell: SpellView, how: CastWith): Charac
 export function castOptions(spell: SpellView, d: Derived): { label: string; how: CastWith; level: number }[] {
   if (spell.level === 0) return [{ label: 'Cantrip', how: { free: true }, level: 0 }];
   const opts: { label: string; how: CastWith; level: number }[] = [];
+  if (spell.innate && spell.innate.used < spell.innate.max)
+    opts.push({ label: `Free (${spell.innate.max - spell.innate.used} left)`, how: { innate: spell.innate.key }, level: spell.level });
   if (spell.ritual) opts.push({ label: 'Ritual', how: { ritual: true }, level: spell.level });
   for (const s of d.slots) if (s.level >= spell.level && s.used < s.max) opts.push({ label: `Level ${s.level}`, how: { slot: s.level }, level: s.level });
   if (d.pact && d.pact.level >= spell.level && d.pact.used < d.pact.max) opts.push({ label: `Pact (L${d.pact.level})`, how: { pact: true }, level: d.pact.level });

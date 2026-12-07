@@ -217,3 +217,54 @@ describe('migrate', () => {
     expect(() => derive(m)).not.toThrow();
   });
 });
+
+describe('species spells', () => {
+  it('Drow: lineage spells by level, free casts per long rest, DC from the chosen ability', async () => {
+    const { spells, castOptions, castSpell } = await import('./combat');
+    const drow = make({
+      classes: [{ name: 'Fighter', level: 5, subclass: null }],
+      speciesId: 'species:elf|xphb',
+      baseScores: { str: 15, dex: 14, con: 13, int: 10, wis: 12, cha: 16 },
+      choices: { 'species:lineage': ['Drow'], 'species:spell-ability': ['cha'] },
+    });
+    const d = derive(drow);
+    expect(d.resources.filter((r) => r.key.startsWith('innate:')).map((r) => [r.name, r.max])).toEqual([
+      ['Faerie Fire (Elf)', 1],
+      ['Darkness (Elf)', 1],
+    ]);
+    const list = spells(drow, d).filter((s) => s.className === 'Species');
+    expect(list.map((s) => s.name)).toEqual(['Dancing Lights', 'Faerie Fire', 'Darkness']);
+    const ff = list.find((s) => s.name === 'Faerie Fire')!;
+    expect(ff.save?.dc).toBe(8 + 3 + 3);
+    const opt = castOptions(ff, d)[0];
+    expect(opt.how).toEqual({ innate: 'innate:spell:faerie fire|xphb' });
+    const after = castSpell(drow, ff, opt.how);
+    expect(castOptions(spells(after).find((s) => s.name === 'Faerie Fire')!, derive(after))).toEqual([]);
+    expect(longRest(after).resourcesUsed).toEqual({});
+  });
+
+  it('level gates and no spells before the lineage is chosen', async () => {
+    const { spells } = await import('./combat');
+    const elf = make({ classes: [{ name: 'Wizard', level: 2, subclass: null }], speciesId: 'species:elf|xphb', choices: { 'species:lineage': ['Wood Elf'] } });
+    expect(spells(elf).filter((s) => s.className === 'Species').map((s) => s.name)).toEqual(['Druidcraft']);
+    expect(spells({ ...elf, choices: {} }).filter((s) => s.className === 'Species')).toEqual([]);
+  });
+
+  it('Aasimar Light uses CHA; High Elf picks a Wizard cantrip; Astral Elf picks a set', async () => {
+    const { spells } = await import('./combat');
+    const { choiceSpecs } = await import('./choices');
+    const aas = make({ classes: [{ name: 'Cleric', level: 1, subclass: null }], speciesId: 'species:aasimar|xphb', baseScores: { str: 10, dex: 10, con: 10, int: 10, wis: 16, cha: 14 } });
+    expect(choiceSpecs(aas).some((s) => s.key === 'species:spell-ability')).toBe(false);
+    expect(spells(aas).find((s) => s.name === 'Light' && s.className === 'Species')).toBeTruthy();
+
+    const high = make({ speciesId: 'species:elf|xphb', choices: { 'species:lineage': ['High Elf'], 'species:cantrip': ['spell:fire bolt|xphb'] } });
+    const cantrip = choiceSpecs(high).find((s) => s.key === 'species:cantrip')!;
+    expect(cantrip.options.some((o) => o.value === 'spell:fire bolt|xphb')).toBe(true);
+    expect(cantrip.options.some((o) => o.value === 'spell:cure wounds|xphb')).toBe(false);
+    expect(spells(high).filter((s) => s.className === 'Species').map((s) => s.name)).toEqual(['Fire Bolt']);
+
+    const astral = make({ speciesId: 'species:astral elf|aag', choices: { 'species:spell-set': ['2'] } });
+    expect(choiceSpecs(astral).find((s) => s.key === 'species:spell-set')?.options.map((o) => o.label)).toEqual(['Dancing Lights', 'Light', 'Sacred Flame']);
+    expect(spells(astral).filter((s) => s.className === 'Species').map((s) => s.name)).toEqual(['Sacred Flame']);
+  });
+});

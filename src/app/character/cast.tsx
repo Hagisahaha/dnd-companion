@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { CastWith, castOptions, castSpell, spells } from '../../character/combat';
+import { SPECIES_CLASS } from '../../character/speciesSpells';
 import { derive, fmtMod } from '../../character/engine';
 import { useActiveCharacter, useCharacters } from '../../character/store';
 import { ABILITY_NAME } from '../../character/types';
@@ -42,7 +43,7 @@ export default function Cast() {
     <ScrollView style={st.root} contentContainerStyle={st.content}>
       <Stack.Screen options={{ title: '', headerRight: () => <Pressable onPress={() => close()} hitSlop={8}><Text style={st.done}>Done</Text></Pressable> }} />
       <Text style={st.title}>{spell.name}</Text>
-      <Text style={st.sub}>{entry.subtitle} · {spell.className}</Text>
+      <Text style={st.sub}>{entry.subtitle} · {spell.className === SPECIES_CLASS ? 'Species' : spell.className}</Text>
       <Text style={st.meta}>{[spell.time, spell.range, spell.duration].join(' · ')}</Text>
 
       {!spell.prepared && <Text style={st.warn}>Not prepared. Prepare it before casting with a slot.</Text>}
@@ -57,7 +58,7 @@ export default function Cast() {
             <Button style={{ marginTop: 10 }} title={spell.level === 0 ? 'Cast Cantrip' : `Cast · ${opt.label}${'slot' in opt.how || 'pact' in opt.how ? ' slot' : ''}`} onPress={() => doCast(opt.how, opt.label, opt.level)} disabled={!spell.prepared && spell.level > 0 && !('ritual' in opt.how)} />
           </View>
         ) : (
-          <Text style={st.warn}>No spell slots of level {spell.level} or higher left.</Text>
+          <Text style={st.warn}>{spell.innate ? 'Free cast used and no' : 'No'} spell slots of level {spell.level} or higher left.</Text>
         )
       ) : (
         <View style={st.castDone}>
@@ -80,7 +81,11 @@ export default function Cast() {
       )}
 
       {spell.always ? (
-        <Text style={st.always}>Always prepared from your {spell.className} features. It doesn&apos;t count against your prepared spells.</Text>
+        <Text style={st.always}>
+          {spell.className === SPECIES_CLASS
+            ? `Granted by your species${spell.innate ? `: ${spell.innate.max} free cast${spell.innate.max > 1 ? 's' : ''} per long rest, or use a spell slot` : ''}. It doesn't count against your prepared spells.`
+            : `Always prepared from your ${spell.className} features. It doesn't count against your prepared spells.`}
+        </Text>
       ) : (
       <Section style={{ marginHorizontal: 0, marginTop: 18 }}>
         {isWizard && spell.level > 0 && pick && (

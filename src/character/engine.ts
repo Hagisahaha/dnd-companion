@@ -2,6 +2,7 @@
  * Pure 2024 rules engine: Character in, derived numbers out. Every number carries
  * the parts it was built from, and any of them can be pinned with an override.
  */
+import { innateKey, speciesGrants, spellNameFromId } from './speciesSpells';
 import {
   ClassRules, FeatureRef, MULTICLASS_SLOTS, SKILLS, THIRD_CASTERS, getArmor, getBackground, getClass, getSpecies, tableValue,
 } from './rules';
@@ -258,6 +259,10 @@ export function derive(c: Character): Derived {
   }
 
   if (hasFeat(c, 'Lucky')) add('lucky', 'Luck Points', pb, 'none', c.feats.find((f) => f.startsWith('feat:lucky|')) ?? null);
+  // Species spells cast without a slot once per long rest (Drow's Faerie Fire, Forest Gnome's Speak with Animals…).
+  for (const g of speciesGrants(c, level)) {
+    if (g.uses !== null) add(innateKey(g.id), `${spellNameFromId(g.id)} (${species?.name ?? 'species'})`, g.uses === 'pb' ? pb : g.uses, 'none', g.id);
+  }
 
   // ---- features gained so far ----
   const features: Derived['features'] = [];

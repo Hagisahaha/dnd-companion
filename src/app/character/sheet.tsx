@@ -1,7 +1,8 @@
 import { router, Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { attacks as attacksOf, spellListFor, spells as spellsOf } from '../../character/combat';
+import { attacks as attacksOf, speciesCasting, spellListFor, spells as spellsOf } from '../../character/combat';
+import { SPECIES_CLASS } from '../../character/speciesSpells';
 import { derive, fmtMod } from '../../character/engine';
 import { RULES, getBackground, getSpecies } from '../../character/rules';
 import { useActiveCharacter, useCharacters } from '../../character/store';
@@ -253,7 +254,7 @@ export default function Sheet() {
 
         {tab === 'spells' && (
           <>
-            {d.spellcasting.length === 0 && !d.pact && <Text style={st.empty}>No spellcasting.</Text>}
+            {d.spellcasting.length === 0 && !d.pact && !spl.some((x) => x.className === SPECIES_CLASS) && <Text style={st.empty}>No spellcasting.</Text>}
             {d.spellcasting.map((sc, i) => (
               <Section key={sc.className} title={`${sc.className} Spellcasting`} style={i === 0 ? { marginTop: 12 } : undefined}>
                 <Row first label="Spell Save DC" value={String(sc.dc.value)} onLongPress={() => setExplain({ title: 'Spell Save DC', stat: sc.dc })} onPress={() => setExplain({ title: 'Spell Save DC', stat: sc.dc })} right={<View />} />
@@ -278,6 +279,24 @@ export default function Sheet() {
                 </View>
               </Section>
             )}
+            {spl.some((x) => x.className === SPECIES_CLASS) && (() => {
+              const sc = speciesCasting(c, d);
+              const mine = spl.filter((x) => x.className === SPECIES_CLASS);
+              return (
+                <Section title={`${species?.name ?? 'Species'} Spells`} style={{ marginTop: 12 }}
+                  footer={`${ABILITY_SHORT[sc.ability]} · DC ${sc.dc.value} · attack ${fmtMod(sc.attack.value)}. Free casts come back on a long rest; you can also use a slot.`}>
+                  {mine.map((x, i) => (
+                    <View key={x.id} style={[st.resRow, i > 0 && st.divider]}>
+                      <Pressable style={{ flex: 1 }} onPress={() => router.push({ pathname: '/character/cast', params: { id: x.id, cls: x.className } })} onLongPress={() => openEntry(x.id)}>
+                        <Text style={st.resName}>{x.name}</Text>
+                        <Text style={st.resDetail}>{[x.level ? `Level ${x.level}` : 'Cantrip', x.time, x.range, x.concentration ? 'Concentration' : '', x.innate ? '' : x.level ? '' : 'At will'].filter(Boolean).join(' · ')}</Text>
+                      </Pressable>
+                      {x.innate && <Pips max={x.innate.max} used={x.innate.used} onChange={(used) => patch((y) => ({ ...y, resourcesUsed: { ...y.resourcesUsed, [x.innate!.key]: used } }))} st={st} />}
+                    </View>
+                  ))}
+                </Section>
+              );
+            })()}
             {c.classes.map((cl) => {
               const list = spellListFor(cl.name, cl.subclass);
               const sc = d.spellcasting.find((x) => x.className === cl.name);
@@ -485,6 +504,7 @@ const styles = (c: Palette) =>
     hint: { fontSize: 12, color: c.tertiaryLabel, textAlign: 'center', marginTop: 6, marginBottom: 16 },
     profValue: { color: c.accent, fontWeight: '600' },
     dim: { color: c.tertiaryLabel },
+    resDetail: { fontSize: 13, color: c.secondaryLabel, marginTop: 2 },
     counts: { fontSize: 13, color: c.secondaryLabel, marginHorizontal: 32, marginBottom: 8, marginTop: 4 },
     over: { color: c.red, fontWeight: '700' },
     levelUp: { height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: c.accent, justifyContent: 'center' },

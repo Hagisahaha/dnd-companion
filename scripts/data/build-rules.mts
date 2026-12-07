@@ -141,6 +141,45 @@ const classes = rawClasses
   });
 
 // ---------- species ----------
+/**
+ * Spells a species grants, per lineage (`variant` matches the lineage choice): cantrips known from
+ * level 1, and spells castable for free once (or PB times) per long rest from levels 3 and 5.
+ */
+function speciesSpells(additional: Json[] | undefined) {
+  return (additional ?? []).map((a: Json) => {
+    const grants: { level: number; id: string; uses: number | 'pb' | null }[] = [];
+    let choose: string | null = null;
+    for (const [lvl, list] of Object.entries(a.known ?? {})) {
+      const arr: Json[] = Array.isArray(list) ? list : (list as Json)?._ ?? [];
+      for (const x of arr) {
+        if (typeof x === 'string') {
+          const sid = spellId(x);
+          if (sid) grants.push({ level: Number(lvl), id: sid, uses: null });
+        } else if (x?.choose) choose = x.choose;
+      }
+    }
+    // innate / prepared: a plain list = once per long rest; {daily: {"1e"|"pb": [...]}, will: [...]}.
+    for (const block of [a.innate, a.prepared]) {
+      for (const [lvlKey, spec] of Object.entries(block ?? {})) {
+        const lvl = lvlKey === '_' ? 1 : Number(lvlKey);
+        const push = (x: Json, uses: number | 'pb' | null) => {
+          const sid = typeof x === 'string' ? spellId(x) : null;
+          if (sid) grants.push({ level: lvl, id: sid, uses });
+        };
+        if (Array.isArray(spec)) for (const x of spec) push(x, 1);
+        else {
+          for (const x of (spec as Json)?.will ?? []) push(x, null);
+          for (const [n, ids] of Object.entries({ ...(spec as Json)?.daily, ...(spec as Json)?.rest })) {
+            for (const x of ids as Json[]) push(x, n === 'pb' ? 'pb' : parseInt(n, 10) || 1);
+          }
+        }
+      }
+    }
+    const ability: string[] = a.ability?.choose ?? (typeof a.ability === 'string' ? [a.ability] : []);
+    return { variant: a.name ?? null, ability, grants, choose };
+  });
+}
+
 const racesFile = read('races.json');
 const species = resolveCopies(racesFile.race)
   .filter(keep)
@@ -151,6 +190,7 @@ const species = resolveCopies(racesFile.race)
     size: r.size ?? ['M'],
     speed: typeof r.speed === 'number' ? r.speed : r.speed?.walk ?? 30,
     darkvision: r.darkvision ?? null,
+    spells: speciesSpells(r.additionalSpells),
   }))
   .sort((a: Json, b: Json) => (a.source === 'XPHB' ? 0 : 1) - (b.source === 'XPHB' ? 0 : 1) || a.name.localeCompare(b.name));
 

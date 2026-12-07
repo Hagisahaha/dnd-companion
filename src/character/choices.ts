@@ -5,7 +5,8 @@
  */
 import { getIndex } from '../compendium/store';
 import { getClass, getSpecies, RULES, tableValue } from './rules';
-import type { Character } from './types';
+import { activeSpellSet, spellNameFromId, spellSets } from './speciesSpells';
+import { ABILITY_NAME, type Character } from './types';
 
 export interface ChoiceOption {
   value: string;
@@ -93,6 +94,50 @@ export function choiceSpecs(c: Character): ChoiceSpec[] {
         count: 1,
         options: getIndex().filter((e) => e.cat === 'feat' && e.facets.category === 'Origin Feat').map((e) => ({ value: e.id, label: e.name, entryId: e.id, badge: e.source })),
         effect: 'Counts as a feat (Alert, Tough, Lucky… apply automatically)',
+      });
+    }
+  }
+
+  // ---- species spells ----
+  const sets = spellSets(c);
+  if (species && sets.length > 1 && !sets.some((s) => s.variant)) {
+    out.push({
+      key: 'species:spell-set',
+      title: 'Species Spell',
+      source: species.name,
+      count: 1,
+      options: sets.map((s, i) => ({ value: String(i), label: s.grants.map((g) => spellNameFromId(g.id)).join(', ') || `Option ${i + 1}`, entryId: s.grants[0]?.id })),
+    });
+  }
+  if (species && sets.some((s) => s.variant) && !out.some((o) => o.key === 'species:lineage')) {
+    const names = sets.map((s) => s.variant).filter((v): v is string => !!v);
+    out.push({ key: 'species:lineage', title: 'Lineage', source: species.name, count: 1, options: names.map((v) => ({ value: v, label: v })) });
+  }
+  const set = activeSpellSet(c);
+  if (species && set) {
+    if (set.ability.length > 1) {
+      out.push({
+        key: 'species:spell-ability',
+        title: 'Spellcasting Ability (species spells)',
+        source: species.name,
+        count: 1,
+        options: set.ability.map((a) => ({ value: a, label: ABILITY_NAME[a] })),
+        effect: 'Sets DC and attack bonus of your species spells',
+      });
+    }
+    if (set.choose) {
+      const filters = Object.fromEntries(set.choose.split('|').map((p) => p.split('=') as [string, string]));
+      const classes = (filters.class ?? '').split(';').filter(Boolean);
+      out.push({
+        key: 'species:cantrip',
+        title: set.variant ? `${set.variant} Cantrip` : 'Species Cantrip',
+        source: species.name,
+        count: 1,
+        options: getIndex()
+          .filter((e) => e.cat === 'spell' && (filters.level === undefined || e.facets.level === filters.level))
+          .filter((e) => !classes.length || ([] as string[]).concat(e.facets.class ?? []).some((k) => classes.includes(k)))
+          .map((e) => ({ value: e.id, label: e.name, entryId: e.id, badge: e.source })),
+        effect: 'Added to your spells; you can swap it on a long rest',
       });
     }
   }
