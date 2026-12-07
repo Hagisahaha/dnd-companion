@@ -49,6 +49,8 @@ export interface Character {
   acBonus: number;
   /** Extra HP per level (e.g. Tough = 2). */
   hpPerLevelBonus: number;
+  /** Sum of (rolled − average) for levels where HP was rolled instead of taking the average. */
+  hpRolledAdjust: number;
 
   hp: { current: number; temp: number };
   deathSaves: { success: number; fail: number };

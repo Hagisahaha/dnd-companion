@@ -18,6 +18,8 @@ export default function CharacterLayout() {
       <Stack.Screen name="hp" options={{ presentation: 'modal' }} />
       <Stack.Screen name="cast" options={{ presentation: 'modal' }} />
       <Stack.Screen name="spells" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="rest" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="levelup" options={{ presentation: 'modal' }} />
     </Stack>
   );
 }

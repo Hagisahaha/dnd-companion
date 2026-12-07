@@ -29,6 +29,8 @@ export interface QuickRollOptions {
   mode?: RollMode | 'shared';
   /** Follow-up shown on the result card, e.g. roll damage after an attack. */
   then?: { label: string; formula: string } | { label: string; formula: string }[];
+  /** Gets the result as soon as it's rolled (before the dice land), e.g. to apply healing. */
+  onResult?: (r: RollResult) => void;
 }
 type QuickRoll = (formula: string, opts?: QuickRollOptions) => void;
 const Ctx = createContext<QuickRoll>(() => {});
@@ -59,6 +61,7 @@ export function QuickRollProvider({ children }: { children: ReactNode }) {
       if (!f) return;
       const mode = opts.mode === 'shared' ? useRollMode.getState().consume() : opts.mode ?? 'normal';
       const r = roll(f, mode, rng);
+      opts.onResult?.(r);
       const who = useCharacters.getState();
       // Logged after the dice are in flight; the write isn't needed to draw anything.
       setTimeout(() => useRollLog.getState().record(r, opts.label ?? null, who.activeId ? who.characters[who.activeId]?.name ?? null : null), 300);

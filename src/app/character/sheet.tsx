@@ -2,7 +2,7 @@ import { router, Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { attacks as attacksOf, spellListFor, spells as spellsOf } from '../../character/combat';
-import { derive, fmtMod, longRest, shortRest } from '../../character/engine';
+import { derive, fmtMod } from '../../character/engine';
 import { RULES, getBackground, getSpecies } from '../../character/rules';
 import { useActiveCharacter, useCharacters } from '../../character/store';
 import { ABILITIES, ABILITY_NAME, ABILITY_SHORT, Stat } from '../../character/types';
@@ -92,6 +92,11 @@ export default function Sheet() {
           </Text>
           <Text style={st.sub2}>{[species?.name, bg?.name].filter(Boolean).join(' · ')}</Text>
           </View>
+          {d.level < 20 && (
+            <Pressable onPress={() => router.push('/character/levelup')} style={({ pressed }) => [st.levelUp, pressed && { opacity: 0.6 }]} accessibilityLabel="Level up">
+              <Text style={st.levelUpText}>Level up</Text>
+            </Pressable>
+          )}
           </View>
           <View style={st.stats}>
             <StatBox label="AC" value={String(d.ac.value)} onPress={() => setExplain({ title: 'Armor Class', stat: d.ac })} st={st} />
@@ -240,8 +245,8 @@ export default function Sheet() {
             </Section>
 
             <View style={st.rest}>
-              <Button kind="tinted" title="Short Rest" style={{ flex: 1 }} onPress={() => patch(shortRest)} />
-              <Button kind="tinted" title="Long Rest" style={{ flex: 1 }} onPress={() => patch(longRest)} />
+              <Button kind="tinted" title="Short Rest" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/character/rest', params: { kind: 'short' } })} />
+              <Button kind="tinted" title="Long Rest" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/character/rest', params: { kind: 'long' } })} />
             </View>
           </>
         )}
@@ -482,6 +487,8 @@ const styles = (c: Palette) =>
     dim: { color: c.tertiaryLabel },
     counts: { fontSize: 13, color: c.secondaryLabel, marginHorizontal: 32, marginBottom: 8, marginTop: 4 },
     over: { color: c.red, fontWeight: '700' },
+    levelUp: { height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: c.accent, justifyContent: 'center' },
+    levelUpText: { color: c.onAccent, fontSize: 14, fontWeight: '700' },
     rageNote: { fontSize: 13, color: c.red, marginTop: 8, textAlign: 'center', lineHeight: 18 },
     resRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, gap: 12 },
     divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.separator },

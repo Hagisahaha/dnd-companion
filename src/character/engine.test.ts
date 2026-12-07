@@ -171,3 +171,37 @@ describe('hit points and rests', () => {
     expect(c.exhaustion).toBe(1);
   });
 });
+
+describe('short rest hit dice and level up', () => {
+  it('each hit die heals roll + CON, minimum 1, and is marked spent', async () => {
+    const { spendHitDice } = await import('./engine');
+    const c = make({ classes: [{ name: 'Fighter', level: 4, subclass: null }], baseScores: { str: 10, dex: 10, con: 6, int: 10, wis: 10, cha: 10 }, hp: { current: 5, temp: 0 } });
+    // CON 6 → −2: a 1 still heals 1, a 7 heals 5.
+    const out = spendHitDice(c, [{ faces: 10, value: 1 }, { faces: 10, value: 7 }]);
+    expect(out.healed).toBe(6);
+    expect(out.character.hitDiceUsed[10]).toBe(2);
+    expect(derive(out.character).hitDice[0]).toMatchObject({ total: 4, used: 2 });
+  });
+
+  it('average HP: max and current rise together', async () => {
+    const { levelUp } = await import('./engine');
+    const c = make({ classes: [{ name: 'Wizard', level: 2, subclass: null }], baseScores: { str: 8, dex: 14, con: 14, int: 16, wis: 12, cha: 10 } });
+    const c0 = { ...c, hp: { current: derive(c).maxHp.value - 3, temp: 0 } };
+    const up = levelUp(c0, { className: 'Wizard', hp: { mode: 'average' }, subclass: 'Evoker' });
+    expect(up.classes[0]).toEqual({ name: 'Wizard', level: 3, subclass: 'Evoker' });
+    expect(derive(up).maxHp.value - derive(c0).maxHp.value).toBe(4 + 2);
+    expect(up.hp.current).toBe(c0.hp.current + 6);
+  });
+
+  it('rolled HP is remembered, ASI and feats apply, multiclassing adds a class', async () => {
+    const { levelUp } = await import('./engine');
+    const c = make({ classes: [{ name: 'Fighter', level: 3, subclass: 'Champion' }], baseScores: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 8 } });
+    const up = levelUp(c, { className: 'Fighter', hp: { mode: 'roll', value: 2 }, asi: { str: 2 } });
+    expect(derive(up).maxHp.value - derive(c).maxHp.value).toBe(2 + 2);
+    expect(derive(up).scores.str.value).toBe(18);
+    const multi = levelUp(up, { className: 'Rogue', hp: { mode: 'average' }, feat: 'feat:alert|xphb' });
+    expect(multi.classes.map((x) => `${x.name} ${x.level}`)).toEqual(['Fighter 4', 'Rogue 1']);
+    expect(derive(multi).maxHp.value - derive(up).maxHp.value).toBe(5 + 2);
+    expect(multi.feats).toContain('feat:alert|xphb');
+  });
+});

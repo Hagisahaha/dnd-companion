@@ -162,6 +162,7 @@ export function derive(c: Character): Derived {
   if (species?.name === 'Dwarf' && species.source === 'XPHB') hpParts.push({ label: 'Dwarven Toughness', value: level });
   if (hasFeat(c, 'Tough')) hpParts.push({ label: 'Tough', value: 2 * level });
   if (c.hpPerLevelBonus) hpParts.push({ label: 'Other bonuses', value: c.hpPerLevelBonus * level });
+  if (c.hpRolledAdjust) hpParts.push({ label: 'Rolled levels (vs. average)', value: c.hpRolledAdjust });
   const maxHp = stat(hpParts, c, 'maxHp');
 
   const dice = new Map<number, number>();
@@ -350,6 +351,53 @@ export function shortRest(c: Character): Character {
   return touch(c, { resourcesUsed: used, pactUsed: 0 });
 }
 
+/**
+ * Short rest: spend Hit Point Dice. Each die heals its roll + CON modifier, minimum 1 (2024 PHB).
+ * `rolls` are the faces and values rolled; returns the character and how much was healed.
+ */
+export function spendHitDice(c: Character, rolls: { faces: number; value: number }[]): { character: Character; healed: number } {
+  const d = derive(c);
+  const healed = rolls.reduce((s, r) => s + Math.max(1, r.value + d.mods.con), 0);
+  const used = { ...c.hitDiceUsed };
+  for (const r of rolls) used[r.faces] = (used[r.faces] ?? 0) + 1;
+  const current = Math.min(d.maxHp.value, c.hp.current + healed);
+  return { character: touch(c, { hitDiceUsed: used, hp: { ...c.hp, current } }), healed: current - c.hp.current };
+}
+
+export interface LevelUpPlan {
+  className: string;
+  /** Hit points for the new level: the fixed average, or a die roll (1..hit die). */
+  hp: { mode: 'average' } | { mode: 'roll'; value: number };
+  subclass?: string | null;
+  /** Ability Score Improvement: +2 to one ability or +1 to two. */
+  asi?: Partial<Record<Ability, number>>;
+  /** A feat taken instead of (or as) the level's feat choice, e.g. an Epic Boon. */
+  feat?: string | null;
+}
+
+/** Applies one level. Current HP rise by however much max HP rose (CON, Tough, Dwarf included). */
+export function levelUp(c: Character, plan: LevelUpPlan): Character {
+  const before = derive(c).maxHp.value;
+  const has = c.classes.some((x) => x.name === plan.className);
+  const classes = has
+    ? c.classes.map((x) => (x.name === plan.className ? { ...x, level: x.level + 1, subclass: plan.subclass ?? x.subclass } : x))
+    : [...c.classes, { name: plan.className, level: 1, subclass: null }];
+  const die = getClass(plan.className)?.hitDie ?? 8;
+  const adjust = plan.hp.mode === 'roll' ? plan.hp.value - (die / 2 + 1) : 0;
+  const otherBonus = { ...c.otherBonus };
+  for (const [a, v] of Object.entries(plan.asi ?? {})) otherBonus[a as Ability] = (otherBonus[a as Ability] ?? 0) + (v ?? 0);
+  const next: Character = {
+    ...c,
+    classes,
+    otherBonus,
+    feats: plan.feat && !c.feats.includes(plan.feat) ? [...c.feats, plan.feat] : c.feats,
+    hpRolledAdjust: (c.hpRolledAdjust ?? 0) + adjust,
+    updatedAt: Date.now(),
+  };
+  const after = derive(next).maxHp.value;
+  return { ...next, hp: { ...c.hp, current: Math.max(0, c.hp.current + (after - before)) } };
+}
+
 export function longRest(c: Character): Character {
   const d = derive(c);
   return touch(c, {
@@ -368,7 +416,7 @@ export function longRest(c: Character): Character {
 export function migrate(c: Character): Character {
   return {
     ...newCharacter(c.id), ...c, weapons: c.weapons ?? [], spells: c.spells ?? [], feats: c.feats ?? [], raging: c.raging ?? false,
-    choices: c.choices ?? {}, inventory: c.inventory ?? [], coins: c.coins ?? { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 }, avatar: c.avatar ?? null,
+    hpRolledAdjust: c.hpRolledAdjust ?? 0, choices: c.choices ?? {}, inventory: c.inventory ?? [], coins: c.coins ?? { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 }, avatar: c.avatar ?? null,
   };
 }
 
@@ -384,7 +432,7 @@ export function newCharacter(id: string): Character {
     speciesId: null, backgroundId: null, classes: [{ name: 'Fighter', level: 1, subclass: null }],
     baseScores: { str: 15, con: 14, dex: 13, wis: 12, cha: 10, int: 8 }, scoreMethod: 'standard',
     backgroundBonus: {}, otherBonus: {}, skills: {}, extraSaves: [],
-    armorId: null, shield: false, acBonus: 0, hpPerLevelBonus: 0,
+    armorId: null, shield: false, acBonus: 0, hpPerLevelBonus: 0, hpRolledAdjust: 0,
     hp: { current: 0, temp: 0 }, deathSaves: { success: 0, fail: 0 }, hitDiceUsed: {}, slotsUsed: [], pactUsed: 0,
     resourcesUsed: {}, conditions: [], exhaustion: 0, concentration: null, feats: [], raging: false, weapons: [], spells: [],
     choices: {}, inventory: [], coins: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 }, avatar: null, overrides: {}, notes: '',

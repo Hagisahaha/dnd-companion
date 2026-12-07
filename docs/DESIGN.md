@@ -101,6 +101,9 @@ Nguyên tắc: **ít thao tác nhất, mượt nhất, không thiếu và không
 - Nat 20 trên attack: nút roll damage tự gấp đôi số xúc xắc (luật 2024).
 
 - Nút **Keep** cạnh History: bật thì xúc xắc đã lăn nằm lại trên khay với số của chúng (làm vật cản cho lượt sau), hiện "Tray total" cộng dồn; **Clear tray** dọn đi. Lưu lại giữa các lần mở app.
+- **Level up** (nút trên sheet): chọn class/multiclass, HP trung bình hoặc roll (phần chênh lệch được nhớ để Max HP đúng), feature mới, subclass, ASI (+2 / +1+1 / feat), Epic Boon, lựa chọn mới của class, thay đổi spellcasting.
+- **Short rest**: tiêu Hit Dice (mỗi viên = roll + CON, tối thiểu 1), rồi hồi feature theo luật nghỉ ngắn. **Long rest** có bảng tóm tắt trước khi xác nhận.
+- **Homebrew**: `homebrew/sources.json` (kho homebrew 5etools) + `homebrew/local/*.json`; hiện có Valda's Spire of Secrets (2024).
 - Lịch sử roll lưu 200 roll gần nhất (khay, sheet, mô tả luật), chạm một dòng để roll lại; preset là chip phía trên hàng xúc xắc.
 
 ## 7. Còn chờ
