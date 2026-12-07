@@ -38,4 +38,8 @@ The app uses only native modules bundled in Expo Go (SDK 58), so no custom build
 1. Install **Expo Go** from the App Store and sign in with the Expo account that belongs to `hagisas-team`.
 2. In Expo Go, open **dnd-companion** under Projects and pick the latest update on branch `preview`.
 
+One-tap launch: in the iOS Shortcuts app, make a shortcut with **Open URLs** →
+`exp://u.expo.dev/79e6e74d-806b-4461-9f5b-12376ccdbc0a?channel-name=preview&runtime-version=exposdk%3A58.0.0`
+and add it to the Home Screen. The `preview` channel always serves the newest update on the `preview` branch.
+
 Publish a new version with `npm run publish:ios -- --message "what changed"` (needs `EXPO_TOKEN`).
