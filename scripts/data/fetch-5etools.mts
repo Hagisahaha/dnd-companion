@@ -16,6 +16,8 @@ const FILES = [
   'conditionsdiseases.json', 'actions.json', 'optionalfeatures.json',
   'variantrules.json', 'skills.json', 'senses.json', 'languages.json',
   'spells/sources.json',
+  // Book text, for rules that only exist as a book chapter (see BOOK_RULES in build-compendium).
+  'book/book-frhof.json',
 ];
 
 async function get(path: string): Promise<string> {

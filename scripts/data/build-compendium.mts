@@ -172,6 +172,38 @@ function emit(cat: string, o: Omit<Out, 'id' | 'fields'> & { idName?: string; fi
 // ---------- spells ----------
 const spellClasses: Json = read('spells/sources.json');
 const spellIndex: Record<string, string> = read('spells/index.json');
+const BOOK_RULES = [{ file: 'book/book-frhof.json', name: 'Circle Magic', source: 'FRHoF', subtitle: 'Optional Rule' }];
+
+function findSection(x: Json, name: string): Json | null {
+  if (Array.isArray(x)) {
+    for (const v of x) {
+      const hit = findSection(v, name);
+      if (hit) return hit;
+    }
+  } else if (x && typeof x === 'object') {
+    if (x.name === name && Array.isArray(x.entries)) return x;
+    for (const k of ['data', 'entries']) if (x[k]) { const hit = findSection(x[k], name); if (hit) return hit; }
+  }
+  return null;
+}
+
+/** Book entries carry art and in-book anchors the app can't show: drop images, keep anchor text. */
+function cleanBookEntries(x: Json): Json {
+  if (typeof x === 'string') return x.replace(/\{@area ([^|}]+)[^}]*\}/g, (_, t) => t.replace(/^"|"$/g, ''));
+  if (Array.isArray(x)) return x.filter((v) => !(v && typeof v === 'object' && v.type === 'image')).map(cleanBookEntries);
+  if (x && typeof x === 'object') {
+    const { id: _id, ...rest } = x;
+    return Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, cleanBookEntries(v)]));
+  }
+  return x;
+}
+
+/** Spells with a "Casting as a Circle Spell" section point to the Circle Magic rule. */
+function linkCircleSpell(e: Json): Json {
+  if (e?.type !== 'entries' || e.name !== 'Casting as a Circle Spell') return e;
+  return { ...e, entries: ['See {@variantrule Circle Magic|FRHoF} for how to cast a Circle spell.', ...e.entries] };
+}
+
 const spellFiles = [...Object.values(spellIndex).map((file) => read(`spells/${file}`).spell ?? []), hb('spell')];
 for (const list of spellFiles) {
   for (const s of resolveCopies(list)) {
@@ -194,7 +226,7 @@ for (const list of spellFiles) {
         ['Duration', fmtDuration(s.duration)],
         ['Classes', [...new Set<string>(classes)].sort().join(', ')],
       ],
-      entries: [...(s.entries ?? []), ...(s.entriesHigherLevel ?? [])],
+      entries: [...(s.entries ?? []).map(linkCircleSpell), ...(s.entriesHigherLevel ?? [])],
       data: {
         level: s.level, school, concentration, ritual, classes: [...new Set(classes)],
         attack: s.spellAttack?.[0] ?? null, // 'M' | 'R'
@@ -313,6 +345,13 @@ for (const v of [...read('variantrules.json').variantrule, ...hb('variantrule')]
   if (!keep(v)) continue;
   const rt: Record<string, string> = { C: 'Core Rule', O: 'Optional Rule', V: 'Variant Rule', VO: 'Variant Optional Rule', VV: 'Variant Rule', U: 'Rule' };
   emit('rule', { name: v.name, source: v.source, page: v.page, subtitle: rt[v.ruleType] ?? 'Rule', entries: v.entries });
+}
+// Rules printed only as a book chapter, not in variantrules.json.
+for (const r of BOOK_RULES) {
+  const book = read(r.file).bookData as Json[];
+  const found = findSection(book, r.name);
+  if (!found) { warnings.set(`book rule not found: ${r.name}`, 1); continue; }
+  emit('rule', { name: r.name, source: r.source, page: found.page, subtitle: r.subtitle, entries: cleanBookEntries(found.entries) });
 }
 for (const o of resolveCopies([...read('optionalfeatures.json').optionalfeature, ...hb('optionalfeature')])) {
   if (!keep(o)) continue;

@@ -64,6 +64,15 @@ describe('compendium data', () => {
     expect(missing).toEqual([]);
   });
 
+  it('has the Circle Magic rule from Heroes of Faerûn, linked from Circle spells', () => {
+    const id = resolveLink('variantrule', 'Circle Magic|FRHoF');
+    expect(id).toBe('rule:circle magic|frhof');
+    const text = JSON.stringify(getEntry(id!)!.entries);
+    for (const opt of ['Augment', 'Distribute', 'Expand', 'Prolong', 'Safeguard']) expect(text).toContain(`"${opt}"`);
+    expect(text).not.toMatch(/\{@area|"image"/);
+    expect(JSON.stringify(getEntry('spell:dirge|frhof')!.entries)).toContain('{@variantrule Circle Magic|FRHoF}');
+  });
+
   it('ranks exact and prefix matches first', () => {
     expect(search('fireball', null)[0].name).toBe('Fireball');
     expect(search('hunters mark', 'spell')[0].name).toBe("Hunter's Mark");
